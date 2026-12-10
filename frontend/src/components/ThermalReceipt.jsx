@@ -198,21 +198,30 @@ export const ThermalReceipt = ({ transaction, store, onClose }) => {
           <div className="receipt-row">
             <span>Kasir: {transaction.cashier_name || 'Kasir'}</span>
           </div>
+          {transaction.customer_name && (
+            <div className="receipt-row">
+              <span>Nama: {transaction.customer_name}</span>
+            </div>
+          )}
+          {transaction.vehicle_model && (
+            <div className="receipt-row">
+              <span>Type Motor: {transaction.vehicle_model}</span>
+            </div>
+          )}
           {transaction.vehicle_plate && (
             <div className="receipt-row receipt-bold">
               <span>Plat Motor: {transaction.vehicle_plate.toUpperCase()}</span>
             </div>
           )}
-          {transaction.vehicle_model && (
-            <div className="receipt-row">
-              <span>Motor: {transaction.vehicle_model}</span>
-            </div>
-          )}
-          {transaction.customer_name && transaction.customer_name !== 'Pelanggan Umum' && (
-            <div className="receipt-row">
-              <span>Pelanggan: {transaction.customer_name}</span>
-            </div>
-          )}
+          {(() => {
+            const addrMatch = String(transaction.notes || '').match(/Alamat:\s*([^|]+)/i);
+            const addr = transaction.customer_address || (addrMatch ? addrMatch[1].trim() : '');
+            return addr ? (
+              <div className="receipt-row">
+                <span>Alamat: {addr}</span>
+              </div>
+            ) : null;
+          })()}
 
           <div className="receipt-divider"></div>
 

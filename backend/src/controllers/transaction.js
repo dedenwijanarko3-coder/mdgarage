@@ -25,6 +25,7 @@ module.exports = {
       const {
         customer_name = "Pelanggan Umum",
         customer_phone,
+        customer_address,
         vehicle_plate,
         vehicle_model,
         discount = 0,
@@ -56,6 +57,9 @@ module.exports = {
       const cashierId = request.user ? request.user.id : (request.body.cashier_id || null);
       const cashierName = request.user ? request.user.name : (request.body.cashier_name || "Kasir");
 
+      const addressPart = customer_address && customer_address.trim() ? `Alamat: ${customer_address.trim()}` : "";
+      const combinedNotes = [addressPart, notes ? notes.trim() : ""].filter(Boolean).join(" | ") || null;
+
       const trxPayload = {
         invoice_number: invoiceNumber,
         cashier_id: cashierId,
@@ -71,7 +75,7 @@ module.exports = {
         cash_given: cashGivenNum,
         change_due: changeDue,
         status: "COMPLETED",
-        notes: notes || null,
+        notes: combinedNotes,
       };
 
       const completedTrx = await transactionModel.createTransaction(trxPayload, items);

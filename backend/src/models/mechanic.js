@@ -140,24 +140,38 @@ module.exports = {
   },
 
   createMechanic: async (mechanicData) => {
+    const dailyWage = (mechanicData.daily_wage !== undefined && mechanicData.daily_wage !== null && !isNaN(mechanicData.daily_wage))
+      ? Number(mechanicData.daily_wage)
+      : 0;
+    const commRate = (mechanicData.commission_rate !== undefined && mechanicData.commission_rate !== null && !isNaN(mechanicData.commission_rate))
+      ? Number(mechanicData.commission_rate)
+      : 50;
+
     const hasTable = await checkDedicatedTable();
     if (hasTable) {
       try {
-        const { data, error } = await withTimeout(
-          supabase
-            .from("mechanics")
-            .insert([{
-              name: mechanicData.name,
-              phone: mechanicData.phone || "",
-              commission_rate: (mechanicData.commission_rate !== undefined && mechanicData.commission_rate !== null && !isNaN(mechanicData.commission_rate)) ? Number(mechanicData.commission_rate) : 50,
-              is_active: true,
-            }])
-            .select()
-            .single(),
+        const insertPayload = {
+          name: mechanicData.name,
+          phone: mechanicData.phone || "",
+          daily_wage: dailyWage,
+          commission_rate: commRate,
+          is_active: true,
+        };
+        let { data, error } = await withTimeout(
+          supabase.from("mechanics").insert([insertPayload]).select().single(),
           3000
         );
+        if (error && (error.code === "PGRST204" || String(error.message || "").includes("daily_wage"))) {
+          const { daily_wage, ...withoutWage } = insertPayload;
+          const retry = await withTimeout(
+            supabase.from("mechanics").insert([withoutWage]).select().single(),
+            3000
+          );
+          data = retry.data;
+          error = retry.error;
+        }
         if (!error && data) {
-          return data;
+          return { daily_wage: dailyWage, ...data };
         }
       } catch (e) {}
     }
@@ -171,7 +185,8 @@ module.exports = {
       id: newId,
       name: mechanicData.name,
       phone: mechanicData.phone || "",
-      commission_rate: (mechanicData.commission_rate !== undefined && mechanicData.commission_rate !== null && !isNaN(mechanicData.commission_rate)) ? Number(mechanicData.commission_rate) : 50,
+      daily_wage: dailyWage,
+      commission_rate: commRate,
       is_active: true,
       created_at: new Date().toISOString(),
     };
@@ -186,7 +201,7 @@ module.exports = {
     const hasTable = await checkDedicatedTable();
     if (hasTable) {
       try {
-        const { data, error } = await withTimeout(
+        let { data, error } = await withTimeout(
           supabase
             .from("mechanics")
             .update(updateData)
@@ -195,6 +210,15 @@ module.exports = {
             .single(),
           3000
         );
+        if (error && (error.code === "PGRST204" || String(error.message || "").includes("daily_wage"))) {
+          const { daily_wage, ...withoutWage } = updateData;
+          const retry = await withTimeout(
+            supabase.from("mechanics").update(withoutWage).eq("id", id).select().single(),
+            3000
+          );
+          data = retry.data;
+          error = retry.error;
+        }
         if (!error && data) {
           return data;
         }
@@ -243,30 +267,39 @@ module.exports = {
     return null;
   },
 
-  // Rekap Jasa Bulanan per Mekanik
-  getMonthlyRecap: async (yearMonth) => {
+  // Rekap Jasa & Gaji Karyawan (Mendukung Periode Mingguan startDate..endDate & Bulanan YYYY-MM)
+  getMonthlyRecap: async (yearMonth, startDateParam = null, endDateParam = null) => {
     let target = yearMonth;
-    if (!target) {
-      const now = new Date();
-      target = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    let startDate;
+    let endDate;
+
+    if (startDateParam && endDateParam) {
+      startDate = `${startDateParam}T00:00:00.000Z`;
+      endDate = `${endDateParam}T23:59:59.999Z`;
+      target = `${startDateParam} s/d ${endDateParam}`;
+    } else {
+      if (!target) {
+        const now = new Date();
+        target = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+      }
+      startDate = `${target}-01T00:00:00.000Z`;
+      const [y, m] = target.split("-").map(Number);
+      const lastDay = new Date(y, m, 0).getDate();
+      endDate = `${target}-${String(lastDay).padStart(2, "0")}T23:59:59.999Z`;
     }
 
-    const startDate = `${target}-01T00:00:00.000Z`;
-    const [y, m] = target.split("-").map(Number);
-    const lastDay = new Date(y, m, 0).getDate();
-    const endDate = `${target}-${String(lastDay).padStart(2, "0")}T23:59:59.999Z`;
-
-    // Ambil transaksi COMPLETED
+    // Ambil transaksi COMPLETED (bukan DRAFT dan bukan EXPENSE)
     let transactions = [];
     try {
       const { data, error } = await withTimeout(
         supabase
           .from("transactions")
           .select(`
-            id, invoice_number, created_at, customer_name, vehicle_plate, vehicle_model,
+            id, invoice_number, status, created_at, customer_name, vehicle_plate, vehicle_model,
             items:transaction_items (*)
           `)
           .neq("status", "DRAFT")
+          .neq("status", "EXPENSE")
           .gte("created_at", startDate)
           .lte("created_at", endDate)
           .order("created_at", { ascending: true }),
@@ -274,10 +307,37 @@ module.exports = {
       );
 
       if (!error && data) {
-        transactions = data;
+        transactions = data.filter((t) => t.status !== "EXPENSE" && !t.invoice_number?.startsWith("EXP-"));
       }
     } catch (e) {
       console.warn("Gagal mengambil transaksi Supabase untuk rekap mekanik:", e?.message);
+    }
+
+    // Ambil pengeluaran Gaji Karyawan pada periode yang sama agar terhubung langsung
+    let salaryPayments = [];
+    let totalSalaryPaid = 0;
+    try {
+      const { data: expData, error: expError } = await withTimeout(
+        supabase
+          .from("transactions")
+          .select("id, invoice_number, customer_name, total_amount, payment_method, notes, created_at")
+          .eq("status", "EXPENSE")
+          .gte("created_at", startDate)
+          .lte("created_at", endDate)
+          .order("created_at", { ascending: false }),
+        3500
+      );
+
+      if (!expError && expData) {
+        salaryPayments = expData.filter(
+          (e) =>
+            String(e.customer_name || "").toLowerCase().includes("gaji") ||
+            String(e.notes || "").includes("[GAJI]")
+        );
+        totalSalaryPaid = salaryPayments.reduce((sum, e) => sum + Number(e.total_amount || 0), 0);
+      }
+    } catch (e) {
+      console.warn("Gagal mengambil data pengeluaran gaji:", e?.message);
     }
 
     // Ambil daftar mekanik terdaftar
@@ -289,13 +349,25 @@ module.exports = {
         id: m.id,
         name: m.name,
         phone: m.phone || "",
+        daily_wage: Number(m.daily_wage || 0),
         commission_rate: (m.commission_rate !== undefined && m.commission_rate !== null && !isNaN(m.commission_rate)) ? Number(m.commission_rate) : 50,
         total_services: 0,
         total_revenue: 0,
         total_commission: 0,
         total_workshop_share: 0,
+        paid_salary: 0,
         jobs: [],
       };
+    }
+
+    // Hitung total gaji yang sudah dibayarkan per nama mekanik di periode ini
+    for (const pay of salaryPayments) {
+      const noteLower = String(pay.notes || "").toLowerCase();
+      for (const mKey of Object.keys(mechanicMap)) {
+        if (noteLower.includes(`[gaji] ${mKey}`) || noteLower.includes(`gaji ${mKey}`)) {
+          mechanicMap[mKey].paid_salary += Number(pay.total_amount || 0);
+        }
+      }
     }
 
     // Kategori "Belum Dipilih / Umum"
@@ -304,11 +376,13 @@ module.exports = {
       id: null,
       name: "Umum / Belum Dipilih",
       phone: "-",
+      daily_wage: 0,
       commission_rate: 0,
       total_services: 0,
       total_revenue: 0,
       total_commission: 0,
       total_workshop_share: 0,
+      paid_salary: 0,
       jobs: [],
     };
 
@@ -407,6 +481,8 @@ module.exports = {
       total_workshop_service_count: totalWorkshopServiceCount,
       total_mechanic_commission: totalMechanicCommission,
       total_workshop_service_profit: totalWorkshopServiceProfit,
+      total_salary_paid: totalSalaryPaid,
+      salary_payments: salaryPayments,
       mechanics: recapList,
     };
   },

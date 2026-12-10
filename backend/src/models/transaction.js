@@ -14,21 +14,38 @@ module.exports = {
     }
 
     // 2. Format & Simpan Seluruh Item (Sparepart + Jasa Servis)
-    const itemsToInsert = items.map((item) => ({
-      transaction_id: trx.id,
-      product_id: item.product_id || null,
-      product_name: item.product_name,
-      brand_name: item.brand_name || null,
-      is_service: Boolean(item.is_service),
-      cost_price: Number(item.cost_price || 0),
-      unit_price: Number(item.unit_price),
-      quantity: Number(item.quantity),
-      subtotal: Number(item.subtotal || item.unit_price * item.quantity),
-    }));
+    const itemsToInsert = items.map((item) => {
+      const mechName = (item.mechanic_name || "").trim();
+      const mechRate = item.mechanic_rate !== undefined && item.mechanic_rate !== null ? Number(item.mechanic_rate) : 50;
+      let resolvedBrand = item.brand_name || null;
+      if (item.is_service && mechName && (!resolvedBrand || !resolvedBrand.startsWith("MEK:"))) {
+        resolvedBrand = mechRate !== 50 ? `MEK:${mechName}#${mechRate}` : `MEK:${mechName}`;
+      }
+      return {
+        transaction_id: trx.id,
+        product_id: item.product_id || null,
+        product_name: item.product_name,
+        brand_name: resolvedBrand,
+        is_service: Boolean(item.is_service),
+        cost_price: Number(item.cost_price || 0),
+        unit_price: Number(item.unit_price),
+        quantity: Number(item.quantity),
+        subtotal: Number(item.subtotal || item.unit_price * item.quantity),
+        ...(item.mechanic_id ? { mechanic_id: Number(item.mechanic_id) } : {}),
+        ...(mechName ? { mechanic_name: mechName, mechanic_rate: mechRate } : {}),
+      };
+    });
 
-    const { error: itemsError } = await supabase
+    let { error: itemsError } = await supabase
       .from("transaction_items")
       .insert(itemsToInsert);
+
+    // Fallback aman jika kolom mechanic_* belum ada di database
+    if (itemsError && (itemsError.code === "PGRST204" || String(itemsError.message || "").includes("mechanic_"))) {
+      const fallbackItems = itemsToInsert.map(({ mechanic_id, mechanic_name, mechanic_rate, ...rest }) => rest);
+      const retryRes = await supabase.from("transaction_items").insert(fallbackItems);
+      itemsError = retryRes.error;
+    }
 
     if (itemsError) {
       throw itemsError;

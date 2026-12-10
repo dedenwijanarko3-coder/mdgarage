@@ -74,7 +74,9 @@ import {
   IoDocumentTextOutline,
   IoCloseCircleOutline,
   IoSaveOutline,
-  IoWalletOutline
+  IoWalletOutline,
+  IoPencilOutline,
+  IoListOutline
 } from 'react-icons/io5';
 
 export const PosView = () => {
@@ -87,6 +89,7 @@ export const PosView = () => {
   // Keranjang Transaksi Kasir
   const [cart, setCart] = useState([]);
   const [customerName, setCustomerName] = useState('Pelanggan Umum');
+  const [customerAddress, setCustomerAddress] = useState('');
   const [vehiclePlate, setVehiclePlate] = useState('');
   const [vehicleModel, setVehicleModel] = useState('');
   const [discount, setDiscount] = useState(0);
@@ -127,6 +130,11 @@ export const PosView = () => {
   const [manualPrice, setManualPrice] = useState('');
   const [manualQty, setManualQty] = useState(1);
   const [manualIsService, setManualIsService] = useState(false);
+  const [manualMechanicId, setManualMechanicId] = useState('');
+  const [manualMechanicName, setManualMechanicName] = useState('');
+  const [manualMechanicIsCustom, setManualMechanicIsCustom] = useState(false);
+  const [customMechanicRows, setCustomMechanicRows] = useState({});
+  const [mechanics, setMechanics] = useState([]);
 
   // Mobile Tab State: 'catalog' (Katalog Part) atau 'cart' (Faktur Kasir)
   const [mobileTab, setMobileTab] = useState('catalog');
@@ -194,8 +202,18 @@ export const PosView = () => {
     }
   };
 
+  const fetchMechanics = async () => {
+    try {
+      const res = await api.get('/mechanics');
+      setMechanics(res.data?.data || []);
+    } catch (err) {
+      console.warn('Gagal mengambil daftar mekanik:', err);
+    }
+  };
+
   useEffect(() => {
     fetchBrands();
+    fetchMechanics();
     fetchStoreSettings();
     fetchDrafts();
 
@@ -461,6 +479,7 @@ export const PosView = () => {
       setVehiclePlate('');
       setVehicleModel('');
       setCustomerName('Pelanggan Umum');
+      setCustomerAddress('');
       setDiscount(0);
       setCashGiven('');
       setDeposit(0);
@@ -497,19 +516,37 @@ export const PosView = () => {
       syncActiveDraftToCloud(latestDraftContextRef.current);
     }
 
-    const loadedItems = (draft.items || []).map((it) => ({
-      cart_item_id: 'loaded_' + (it.product_id || Math.random().toString(36).slice(2, 7)),
-      product_id: it.product_id || null,
-      product_name: it.product_name,
-      brand_name: it.brand_name || (it.product_id ? null : (it.is_service ? 'JASA' : 'BELI LUAR')),
-      cost_price: Number(it.cost_price || 0),
-      unit_price: Number(it.unit_price || 0),
-      quantity: Number(it.quantity || 1),
-      subtotal: Number(it.subtotal || (Number(it.unit_price || 0) * Number(it.quantity || 1))),
-      is_service: Boolean(it.is_service),
-      max_stock: 9999,
-      is_manual: !it.product_id,
-    }));
+    const loadedItems = (draft.items || []).map((it) => {
+      let mechName = it.mechanic_name || '';
+      let mechRate = it.mechanic_rate !== undefined && it.mechanic_rate !== null ? Number(it.mechanic_rate) : 50;
+      if (!mechName && it.brand_name && String(it.brand_name).startsWith('MEK:')) {
+        const raw = String(it.brand_name).replace('MEK:', '').trim();
+        if (raw.includes('#')) {
+          const [n, r] = raw.split('#');
+          mechName = n.trim();
+          const parsedR = Number(r);
+          if (!isNaN(parsedR)) mechRate = parsedR;
+        } else {
+          mechName = raw;
+        }
+      }
+      return {
+        cart_item_id: 'loaded_' + (it.product_id || Math.random().toString(36).slice(2, 7)),
+        product_id: it.product_id || null,
+        product_name: it.product_name,
+        brand_name: it.brand_name || (it.product_id ? null : (it.is_service ? 'JASA' : 'BELI LUAR')),
+        cost_price: Number(it.cost_price || 0),
+        unit_price: Number(it.unit_price || 0),
+        quantity: Number(it.quantity || 1),
+        subtotal: Number(it.subtotal || (Number(it.unit_price || 0) * Number(it.quantity || 1))),
+        is_service: Boolean(it.is_service),
+        max_stock: 9999,
+        is_manual: !it.product_id,
+        mechanic_id: it.mechanic_id || null,
+        mechanic_name: mechName,
+        mechanic_rate: mechRate,
+      };
+    });
 
     const loadedPlate = draft.vehicle_plate || '';
     const loadedModel = draft.vehicle_model || '';
@@ -623,22 +660,34 @@ export const PosView = () => {
       const payload = {
         draft_id: activeDraftId || null,
         customer_name: customerName.trim() || 'Pelanggan Umum',
+        customer_address: customerAddress.trim() || null,
         vehicle_plate: vehiclePlate.trim().toUpperCase() || null,
         vehicle_model: vehicleModel.trim() || null,
         discount: Number(discount) || 0,
         payment_method: paymentMethod,
         cash_given: totalCashReceived,
         notes: finalNotes,
-        items: cart.map((item) => ({
-          product_id: item.product_id || null,
-          product_name: item.product_name,
-          brand_name: item.brand_name || null,
-          is_service: Boolean(item.is_service),
-          cost_price: Number(item.cost_price || 0),
-          unit_price: Number(item.unit_price || 0),
-          quantity: Number(item.quantity || 1),
-          subtotal: Number(item.subtotal || item.unit_price * item.quantity),
-        })),
+        items: cart.map((item) => {
+          const mechName = (item.mechanic_name || '').trim();
+          const mechRate = item.mechanic_rate !== undefined && item.mechanic_rate !== null ? Number(item.mechanic_rate) : 50;
+          let resolvedBrand = item.brand_name || null;
+          if (item.is_service && mechName) {
+            resolvedBrand = mechRate !== 50 ? `MEK:${mechName}#${mechRate}` : `MEK:${mechName}`;
+          }
+          return {
+            product_id: item.product_id || null,
+            product_name: item.product_name,
+            brand_name: resolvedBrand,
+            is_service: Boolean(item.is_service),
+            cost_price: Number(item.cost_price || 0),
+            unit_price: Number(item.unit_price || 0),
+            quantity: Number(item.quantity || 1),
+            subtotal: Number(item.subtotal || item.unit_price * item.quantity),
+            mechanic_id: item.mechanic_id ? Number(item.mechanic_id) : null,
+            mechanic_name: mechName || null,
+            mechanic_rate: mechRate,
+          };
+        }),
       };
 
       const res = await api.post('/transactions', payload);
@@ -661,6 +710,7 @@ export const PosView = () => {
       setVehiclePlate('');
       setVehicleModel('');
       setCustomerName('Pelanggan Umum');
+      setCustomerAddress('');
       setDiscount(0);
       setNotes('');
       setMobileTab('catalog');
@@ -708,10 +758,30 @@ export const PosView = () => {
             is_service: product.is_service,
             max_stock: product.stock,
             is_manual: false,
+            mechanic_id: null,
+            mechanic_name: '',
+            mechanic_rate: 50,
           },
         ];
       }
     });
+  };
+
+  const updateCartItemMechanic = (identifier, mechanicId, mechanicName, mechanicRate) => {
+    setCart((prev) =>
+      prev.map((item) => {
+        const match = (item.cart_item_id && item.cart_item_id === identifier) || item.product_id === identifier;
+        if (!match) return item;
+        const rate = mechanicRate !== undefined && mechanicRate !== null ? Number(mechanicRate) : (item.mechanic_rate ?? 50);
+        return {
+          ...item,
+          mechanic_id: mechanicId || null,
+          mechanic_name: mechanicName || '',
+          mechanic_rate: rate,
+          brand_name: mechanicName ? (rate !== 50 ? `MEK:${mechanicName}#${rate}` : `MEK:${mechanicName}`) : (item.is_manual ? 'JASA' : item.brand_name),
+        };
+      })
+    );
   };
 
   const updateQuantity = (identifier, delta) => {
@@ -745,6 +815,9 @@ export const PosView = () => {
     setManualPrice('');
     setManualQty(1);
     setManualIsService(false);
+    setManualMechanicId('');
+    setManualMechanicName('');
+    setManualMechanicIsCustom(false);
   };
 
   const handleAddManualItem = (e) => {
@@ -763,11 +836,17 @@ export const PosView = () => {
       return;
     }
 
+    const foundMech = manualMechanicName ? mechanics.find((m) => m.name === manualMechanicName) : null;
+    const rate = foundMech && foundMech.commission_rate !== undefined ? Number(foundMech.commission_rate) : 50;
+    const mechNameTrim = (manualMechanicName || '').trim();
+
     const newItem = {
       cart_item_id: 'manual_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
       product_id: null,
       product_name: trimmed,
-      brand_name: manualIsService ? 'JASA' : 'BELI LUAR',
+      brand_name: manualIsService
+        ? (mechNameTrim ? (rate !== 50 ? `MEK:${mechNameTrim}#${rate}` : `MEK:${mechNameTrim}`) : 'JASA')
+        : 'BELI LUAR',
       cost_price: costPrice,
       unit_price: price,
       quantity: qty,
@@ -775,6 +854,9 @@ export const PosView = () => {
       is_service: manualIsService,
       max_stock: 9999,
       is_manual: true,
+      mechanic_id: manualIsService && foundMech ? foundMech.id : null,
+      mechanic_name: manualIsService ? mechNameTrim : '',
+      mechanic_rate: rate,
     };
 
     setCart((prev) => [...prev, newItem]);
@@ -893,27 +975,38 @@ export const PosView = () => {
         </div>
       </div>
 
-      {/* Form Kendaraan Konsumen */}
-      <div className="vehicle-info-box">
+      {/* Form Identitas Pelanggan & Kendaraan */}
+      <div className="vehicle-info-box" style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
         <div className="mini-input-group">
-          <label>Plat Motor</label>
+          <label>Nama</label>
           <input
             type="text"
             className="mini-input"
-            placeholder="B 1234 ABC"
-            value={vehiclePlate}
-            onChange={(e) => setVehiclePlate(e.target.value.toUpperCase())}
+            placeholder="Pelanggan Umum"
+            value={customerName === 'Pelanggan Umum' ? '' : customerName}
+            onChange={(e) => setCustomerName(e.target.value || 'Pelanggan Umum')}
           />
         </div>
 
         <div className="mini-input-group">
-          <label>Tipe Motor</label>
+          <label>Type Motor</label>
           <input
             type="text"
             className="mini-input"
             placeholder="Vario / Beat"
             value={vehicleModel}
             onChange={(e) => setVehicleModel(e.target.value)}
+          />
+        </div>
+
+        <div className="mini-input-group">
+          <label>Alamat</label>
+          <input
+            type="text"
+            className="mini-input"
+            placeholder="Alamat (opsional)"
+            value={customerAddress}
+            onChange={(e) => setCustomerAddress(e.target.value)}
           />
         </div>
       </div>
@@ -966,6 +1059,78 @@ export const PosView = () => {
                   <div className="cart-item-sub">
                     {formatCurrency(item.unit_price)}
                   </div>
+                  {item.is_service && (
+                    <div style={{ marginTop: '0.3rem', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.35rem' }}>
+                      <span style={{ fontSize: '0.7rem', color: '#94a3b8' }}>Mekanik:</span>
+                      {customMechanicRows[item.cart_item_id || item.product_id] ? (
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                          <input
+                            type="text"
+                            placeholder="Nama mekanik..."
+                            value={item.mechanic_name || ''}
+                            onChange={(e) => updateCartItemMechanic(item.cart_item_id || item.product_id, null, e.target.value)}
+                            style={{
+                              background: '#090d16',
+                              border: '1px solid #3b82f6',
+                              borderRadius: '4px',
+                              color: '#60a5fa',
+                              fontSize: '0.72rem',
+                              padding: '2px 6px',
+                              width: '115px',
+                              outline: 'none',
+                            }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setCustomMechanicRows(prev => ({ ...prev, [item.cart_item_id || item.product_id]: false }))}
+                            style={{ background: '#1e293b', border: '1px solid #334155', color: '#94a3b8', borderRadius: '4px', padding: '2px 5px', fontSize: '0.68rem', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+                            title="Pilih dari daftar mekanik"
+                          >
+                            <IoListOutline size={12} />
+                          </button>
+                        </div>
+                      ) : (
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                          <select
+                            value={item.mechanic_name || ''}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === '__CUSTOM__') {
+                                setCustomMechanicRows(prev => ({ ...prev, [item.cart_item_id || item.product_id]: true }));
+                              } else {
+                                const found = mechanics.find(m => m.name === val);
+                                const effectiveRate = found && found.commission_rate !== undefined ? Number(found.commission_rate) : (item.mechanic_rate ?? 50);
+                                updateCartItemMechanic(item.cart_item_id || item.product_id, found ? found.id : null, val, effectiveRate);
+                              }
+                            }}
+                            style={{
+                              background: '#090d16',
+                              border: '1px solid #334155',
+                              borderRadius: '4px',
+                              color: item.mechanic_name ? '#38bdf8' : '#94a3b8',
+                              fontSize: '0.72rem',
+                              padding: '2px 5px',
+                              outline: 'none',
+                            }}
+                          >
+                            <option value="">-- Pilih Mekanik --</option>
+                            {mechanics.filter(m => m.is_active).map(m => (
+                              <option key={m.id} value={m.name}>{m.name}</option>
+                            ))}
+                            <option value="__CUSTOM__">+ Ketik Manual...</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => setCustomMechanicRows(prev => ({ ...prev, [item.cart_item_id || item.product_id]: true }))}
+                            style={{ background: '#1e293b', border: '1px solid #334155', color: '#94a3b8', borderRadius: '4px', padding: '2px 5px', fontSize: '0.68rem', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+                            title="Ketik nama mekanik manual"
+                          >
+                            <IoPencilOutline size={11} />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="cart-item-stepper">
@@ -1878,6 +2043,54 @@ export const PosView = () => {
                   </span>
                 </div>
               </div>
+
+              {/* PILIHAN MEKANIK JIKA ITEM JASA */}
+              {manualIsService && (
+                <div className="form-group" style={{ marginBottom: '0.75rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.3rem' }}>
+                    <label className="form-label" style={{ margin: 0 }}>Mekanik Pelaksana</label>
+                    <button
+                      type="button"
+                      onClick={() => setManualMechanicIsCustom(prev => !prev)}
+                      style={{ background: 'transparent', border: 'none', color: '#38bdf8', fontSize: '0.72rem', cursor: 'pointer', fontWeight: 600, textDecoration: 'underline' }}
+                    >
+                      {manualMechanicIsCustom ? '← Pilih dari Daftar' : '+ Ketik Manual'}
+                    </button>
+                  </div>
+                  {manualMechanicIsCustom ? (
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="Nama mekanik..."
+                      value={manualMechanicName}
+                      onChange={(e) => { setManualMechanicName(e.target.value); setManualMechanicId(''); }}
+                    />
+                  ) : (
+                    <select
+                      className="form-input"
+                      value={manualMechanicName}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === '__CUSTOM__') {
+                          setManualMechanicIsCustom(true);
+                          setManualMechanicName('');
+                          setManualMechanicId('');
+                        } else {
+                          setManualMechanicName(val);
+                          const found = mechanics.find(m => m.name === val);
+                          setManualMechanicId(found ? found.id : '');
+                        }
+                      }}
+                    >
+                      <option value="">-- Pilih Mekanik (Opsional) --</option>
+                      {mechanics.filter(m => m.is_active).map(m => (
+                        <option key={m.id} value={m.name}>{m.name}</option>
+                      ))}
+                      <option value="__CUSTOM__">+ Ketik Manual...</option>
+                    </select>
+                  )}
+                </div>
+              )}
 
               {/* JUMLAH QTY */}
               <div className="form-group" style={{ marginBottom: '1.15rem' }}>

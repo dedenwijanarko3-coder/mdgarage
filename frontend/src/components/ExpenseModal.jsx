@@ -11,7 +11,8 @@ import {
   IoReceiptOutline,
   IoCalendarOutline,
   IoCashOutline,
-  IoCardOutline
+  IoCardOutline,
+  IoPeopleOutline
 } from 'react-icons/io5';
 
 // Format angka menjadi ribuan Rupiah (contoh: 10000 -> "10.000")
@@ -44,6 +45,14 @@ const EXPENSE_CATEGORIES = [
     color: '#06b6d4',
     desc: 'Bensin cuci part, sabun colek, majun lap, amplas, baut, cairan cleaner',
     defaultNote: 'Beli bensin cuci & sabun pembersih part',
+  },
+  {
+    id: 'Gaji Karyawan',
+    name: 'Gaji Karyawan',
+    icon: <IoPeopleOutline size={18} />,
+    color: '#38bdf8',
+    desc: 'Gaji mingguan/harian, bonus mekanik, atau kasbon karyawan bengkel',
+    defaultNote: '[GAJI] Gaji mingguan / kasbon mekanik',
   },
   {
     id: 'Operasional & Utilitas',

@@ -421,14 +421,19 @@ export const printViaWebBluetooth = async (transaction, store, options = {}) => 
     text += `No. Draft  : ${transaction.draft_id || transaction.invoice_number}\n`;
     text += `Waktu Masuk: ${new Date(transaction.created_at || Date.now()).toLocaleString('id-ID')}\n`;
     text += `Kasir      : ${transaction.cashier_name || 'Kasir'}\n`;
+    if (transaction.customer_name) {
+      text += `Nama       : ${transaction.customer_name}\n`;
+    }
+    if (transaction.vehicle_model) {
+      text += `Type Motor : ${transaction.vehicle_model}\n`;
+    }
     if (transaction.vehicle_plate) {
       text += `Plat Motor : ${transaction.vehicle_plate.toUpperCase()}\n`;
     }
-    if (transaction.vehicle_model) {
-      text += `Tipe Motor : ${transaction.vehicle_model}\n`;
-    }
-    if (transaction.customer_name && transaction.customer_name !== 'Pelanggan Umum') {
-      text += `Pelanggan  : ${transaction.customer_name}\n`;
+    const addrMatch = String(transaction.notes || '').match(/Alamat:\s*([^|]+)/i);
+    const custAddr = transaction.customer_address || (addrMatch ? addrMatch[1].trim() : '');
+    if (custAddr) {
+      text += `Alamat     : ${custAddr}\n`;
     }
     text += '--------------------------------\n';
     text += escposFormat.BOLD_ON + 'Daftar Part & Servis:\n' + escposFormat.BOLD_OFF;
@@ -470,14 +475,19 @@ export const printViaWebBluetooth = async (transaction, store, options = {}) => 
     text += `No. Faktur : ${transaction.invoice_number}\n`;
     text += `Tanggal    : ${new Date(transaction.created_at || Date.now()).toLocaleString('id-ID')}\n`;
     text += `Kasir      : ${transaction.cashier_name || 'Kasir'}\n`;
+    if (transaction.customer_name) {
+      text += `Nama       : ${transaction.customer_name}\n`;
+    }
+    if (transaction.vehicle_model) {
+      text += `Type Motor : ${transaction.vehicle_model}\n`;
+    }
     if (transaction.vehicle_plate) {
       text += `Plat Motor : ${transaction.vehicle_plate.toUpperCase()}\n`;
     }
-    if (transaction.vehicle_model) {
-      text += `Tipe Motor : ${transaction.vehicle_model}\n`;
-    }
-    if (transaction.customer_name && transaction.customer_name !== 'Pelanggan Umum') {
-      text += `Pelanggan  : ${transaction.customer_name}\n`;
+    const addrMatch = String(transaction.notes || '').match(/Alamat:\s*([^|]+)/i);
+    const custAddr = transaction.customer_address || (addrMatch ? addrMatch[1].trim() : '');
+    if (custAddr) {
+      text += `Alamat     : ${custAddr}\n`;
     }
     text += '--------------------------------\n';
 
