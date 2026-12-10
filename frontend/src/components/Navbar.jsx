@@ -7,7 +7,8 @@ import {
   IoPeopleOutline, 
   IoSettingsOutline, 
   IoLogOutOutline,
-  IoSpeedometer
+  IoSpeedometer,
+  IoBuildOutline
 } from 'react-icons/io5';
 import { FaMotorcycle } from 'react-icons/fa6';
 
@@ -63,13 +64,23 @@ export const Navbar = ({ activeTab, setActiveTab }) => {
 
             {/* 3. Riwayat Transaksi: Khusus OWNER & KASIR (Gudang Dihide) */}
             {(isSuperAdmin || isKasir) && (
-              <button
-                className={`nav-btn ${activeTab === 'transactions' ? 'active' : ''}`}
-                onClick={() => setActiveTab('transactions')}
-              >
-                <IoTimeOutline size={18} />
-                <span>Riwayat Transaksi</span>
-              </button>
+              <>
+                <button
+                  className={`nav-btn ${activeTab === 'transactions' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('transactions')}
+                >
+                  <IoTimeOutline size={18} />
+                  <span>Riwayat Transaksi</span>
+                </button>
+
+                <button
+                  className={`nav-btn ${activeTab === 'mechanics' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('mechanics')}
+                >
+                  <IoBuildOutline size={18} />
+                  <span>Mekanik & Gaji</span>
+                </button>
+              </>
             )}
 
             {/* 4. Khusus OWNER (Super Admin): Akun & Profil Toko */}
@@ -151,13 +162,23 @@ export const Navbar = ({ activeTab, setActiveTab }) => {
         )}
 
         {(isSuperAdmin || isKasir) && (
-          <button
-            className={`mobile-nav-item ${activeTab === 'transactions' ? 'active' : ''}`}
-            onClick={() => setActiveTab('transactions')}
-          >
-            <IoTimeOutline size={20} />
-            <span>Riwayat</span>
-          </button>
+          <>
+            <button
+              className={`mobile-nav-item ${activeTab === 'transactions' ? 'active' : ''}`}
+              onClick={() => setActiveTab('transactions')}
+            >
+              <IoTimeOutline size={20} />
+              <span>Riwayat</span>
+            </button>
+
+            <button
+              className={`mobile-nav-item ${activeTab === 'mechanics' ? 'active' : ''}`}
+              onClick={() => setActiveTab('mechanics')}
+            >
+              <IoBuildOutline size={20} />
+              <span>Mekanik</span>
+            </button>
+          </>
         )}
 
         {isSuperAdmin && (
