@@ -976,7 +976,7 @@ export const PosView = () => {
       </div>
 
       {/* Form Identitas Pelanggan & Kendaraan */}
-      <div className="vehicle-info-box" style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
+      <div className="vehicle-info-box">
         <div className="mini-input-group">
           <label>Nama</label>
           <input
@@ -999,12 +999,12 @@ export const PosView = () => {
           />
         </div>
 
-        <div className="mini-input-group">
+        <div className="mini-input-group" style={{ gridColumn: '1 / -1' }}>
           <label>Alamat</label>
           <input
             type="text"
             className="mini-input"
-            placeholder="Alamat (opsional)"
+            placeholder="Alamat pelanggan (opsional)"
             value={customerAddress}
             onChange={(e) => setCustomerAddress(e.target.value)}
           />
